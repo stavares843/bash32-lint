@@ -1,0 +1,71 @@
+[project]
+name = "bash32-lint"
+version = "0.1.0"
+description = "Find bash constructs that break on macOS's /bin/bash 3.2, and run scripts under a real bash 3.2."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.9"
+dependencies = []
+keywords = ["bash", "shell", "lint", "macos", "portability"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Unix Shell",
+    "Topic :: Software Development :: Quality Assurance",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Repository = "https://github.com/stavares843/bash32-lint"
+Issues = "https://github.com/stavares843/bash32-lint/issues"
+
+[project.scripts]
+bash32-lint = "bash32_lint.cli:main"
+
+[dependency-groups]
+dev = [
+    "pyright>=1.1.390",
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["ALL"]
+ignore = [
+    "COM812", # conflicts with the formatter
+    "CPY001", # the license file covers every source file
+    "D203",   # one-blank-line-before-class conflicts with D211
+    "D213",   # multi-line summary on the second line conflicts with D212
+    "D401",   # a docstring names what the function returns, not an imperative
+    "EM101",  # an exception message is written where it is raised, so it reads with the condition
+    "EM102",
+    "TRY003",
+    "C901",    # a tokenizer branches once per character class; splitting it hides the grammar
+    "PLR0911",
+    "PLR0912",
+    "PLR0915",
+    "T201",   # the command line prints its findings
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "D", "PLR2004", "INP001", "S603"]
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "strict"
+pythonVersion = "3.9"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--strict-markers", "-ra"]
+filterwarnings = ["error"]

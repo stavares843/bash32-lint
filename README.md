@@ -26,8 +26,11 @@ first on `PATH`. Linux CI runs bash 5, so a script that passes CI can fail on
 the first Mac that runs it.
 
 Some of the failures are loud: `|&`, `&>>`, `;&` and `[[ -v x ]]` are syntax
-errors, so the whole script refuses to start. Some fail at the line:
-`declare -A`, `mapfile`, `${var,,}`. The worst ones are quiet or conditional:
+errors. Bash runs every command before them, then exits with status 2 when it
+reaches that line (or the function, loop or `if` that holds it), so the script
+stops halfway. Some fail only their own command, and without `set -e` the
+script carries on: `declare -A`, `mapfile`, `${var,,}`. The worst ones are
+quiet or conditional:
 
 - `"${args[@]}"` of an empty array under `set -u` aborts with
   `args[@]: unbound variable` on every bash before 4.4, but only on the run

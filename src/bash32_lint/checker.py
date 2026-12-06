@@ -16,6 +16,7 @@ if TYPE_CHECKING:
 _ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*(\[[^\]]*\])?\+?=")
 _NEGATIVE_ASSIGNMENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*\[\s*-\s*[0-9$]")
 _NEGATIVE_SUBSCRIPT = re.compile(r"\s*-\s*[0-9$]")
+_NEGATIVE_LENGTH = re.compile(r":(?![-=+?])[^:]*:\s*-")
 _SUPPRESS = re.compile(r"#\s*bash32-ignore\s+([A-Za-z0-9_,\s-]+)")
 _NOUNSET_SHEBANG = re.compile(r"#!\S*(?:\s+\S+)*\s+-[A-Za-z]*u")
 _PREFIX_WORDS = frozenset({"if", "then", "elif", "else", "do", "while", "until", "!", "{", "}", "time", "-p"})
@@ -221,6 +222,8 @@ def _check_expansion(exp: Expansion, report: _Report, *, nounset: bool) -> None:
         report(exp.start, "param-transform", shown, TRANSFORM_VERSIONS[rest[1:2]])
     if exp.subscript is not None and exp.prefix != "!" and _NEGATIVE_SUBSCRIPT.match(exp.subscript):
         report(exp.start, "negative-index", shown, "4.2")
+    if exp.subscript not in ("@", "*") and exp.name not in ("@", "*") and _NEGATIVE_LENGTH.match(rest):
+        report(exp.start, "negative-length", shown)
     if (
         nounset
         and exp.subscript in ("@", "*")

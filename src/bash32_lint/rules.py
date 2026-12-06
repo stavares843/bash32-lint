@@ -88,6 +88,13 @@ RULES: dict[str, Rule] = {
             "NEWS, bash-4.2 (reading), bash-4.3 (assigning)",
         ),
         Rule(
+            "negative-length",
+            "4.2",
+            "a negative ${var:offset:length} length is a substring expression < 0 error",
+            "${var:offset:${#var}-offset-n} to drop the last n characters",
+            "NEWS, bash-4.2",
+        ),
+        Rule(
             "globstar",
             "4.0",
             "shopt globstar does not exist, so ** matches like *",

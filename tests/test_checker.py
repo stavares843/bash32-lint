@@ -59,6 +59,8 @@ def rules(src: str) -> list[str]:
         ("echo ${a[ -1 ]}", ["negative-index"]),
         ("echo ${a[-$n]}", ["negative-index"]),
         ("echo ${a[i-1]} ${a[@]: -2}", []),
+        ("echo ${v:0:-1} ${v:1:- 2}", ["negative-length", "negative-length"]),
+        ('echo "${a[@]:0:-1}" "${@:1:-1}"', []),
         ("a[-2]+=x", ["negative-index"]),
         ("echo $EPOCHREALTIME", ["new-variables"]),
         ("echo ${EPOCHSECONDS:=0}", []),

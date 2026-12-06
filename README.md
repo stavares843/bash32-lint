@@ -140,6 +140,7 @@ on.
 | `param-transform` | `${v@Q}` `@E` `@P` `@A` `@a` / `@U` `@u` `@L` `@K` / `@k` | bad substitution; ignored on `${a[@]@Q}` | 4.4 / 5.1 / 5.2 | NEWS, bash-4.4, bash-5.1, bash-5.2 |
 | `printf-v-array` | `printf -v 'arr[i]'` | not a valid identifier | 4.1 | NEWS, bash-4.1 |
 | `negative-index` | `${arr[-1]}` / `arr[-1]=x` | bad array subscript | 4.2 / 4.3 | NEWS, bash-4.2, bash-4.3 |
+| `negative-length` | `${v:0:-1}`, `${a[0]:1: -2}` | `substring expression < 0` | 4.2 | NEWS, bash-4.2 |
 | `globstar` | `shopt -s globstar` | invalid option name, `**` acts as `*` | 4.0 | NEWS, bash-4.0 |
 | `lastpipe` | `shopt -s lastpipe` | invalid option name | 4.2 | NEWS, bash-4.2 |
 | `wait-n` | `wait -n` | invalid option | 4.3 | NEWS, bash-4.3 |

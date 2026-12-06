@@ -33,6 +33,7 @@ def rules(src: str) -> list[str]:
         ("if mapfile -t x < f; then :; fi", ["mapfile"]),
         ("x=$(readarray -t y)", ["mapfile"]),
         ("x=`mapfile -t y`", ["mapfile"]),
+        ('echo "`mapfile x`"', ["mapfile"]),
         ("cat <(mapfile -t y)", ["mapfile"]),
         ("printf -va[0] %s x", ["printf-v-array"]),
         ('printf -v "a[$i]" %s x', []),

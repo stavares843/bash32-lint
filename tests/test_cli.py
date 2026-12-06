@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING
+
+from conftest import FIXTURES
 
 from bash32_lint.cli import main
 from bash32_lint.rules import RULES
 
 if TYPE_CHECKING:
-    import pytest
+    from pathlib import Path
 
-FIXTURES = Path(__file__).parent / "fixtures"
+    import pytest
 
 
 def write(path: Path, text: str) -> Path:

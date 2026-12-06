@@ -8,12 +8,12 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from conftest import FIXTURES
 
 from bash32_lint.checker import check_source
 from bash32_lint.rules import RULES
 from bash32_lint.runner import bash_version
 
-FIXTURES = Path(__file__).parent / "fixtures"
 BAD = sorted(FIXTURES.glob("*/bad-*.sh"))
 GOOD = sorted(FIXTURES.glob("*/good*.sh"))
 

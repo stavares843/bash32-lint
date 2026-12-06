@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+from conftest import FIXTURES
 
 from bash32_lint import runner
 from bash32_lint.cli import main
@@ -22,7 +23,6 @@ from bash32_lint.runner import (
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-FIXTURES = Path(__file__).parent / "fixtures"
 LOCAL_32 = find_local_bash32(None, os.environ)
 
 

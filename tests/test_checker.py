@@ -3,14 +3,12 @@
 from __future__ import annotations
 
 import random
-from pathlib import Path
 
 import pytest
+from conftest import FIXTURES
 
 from bash32_lint.checker import check_source
 from bash32_lint.lexer import lex
-
-FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def rules(src: str) -> list[str]:

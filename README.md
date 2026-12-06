@@ -4,6 +4,8 @@ Find the bash constructs that break on macOS's `/bin/bash` 3.2, before a Mac
 user runs your script. A static check with a real tokenizer, and an optional
 run under a real bash 3.2.
 
+![Terminal animation of bash32-lint running](https://raw.githubusercontent.com/stavares843/bash32-lint/main/docs/bash32-lint.gif)
+
 ```
 $ bash32-lint check deploy.sh
 deploy.sh:4:9: assoc-array declare -A: associative arrays do not exist before bash 4.0 (macOS /bin/bash is 3.2)

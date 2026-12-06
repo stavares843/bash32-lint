@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+      - run: uv sync --locked
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pyright
+      - run: uv run pytest
+
+  macos:
+    # macOS runners ship /bin/bash 3.2, so the fixture proof and the run tests use the real system bash here.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: /bin/bash --version
+      - run: uv sync --locked
+      - run: uv run pytest
+
+  fixtures:
+    name: fixtures under bash ${{ matrix.bash }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        bash: ["3.2", "4.0", "4.1", "4.2", "4.3", "4.4", "5.0", "5.1", "5.2", "5.3"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Each bad fixture fails before its min-bash version and passes from it on
+        env:
+          IMAGE: bash:${{ matrix.bash }}
+        run: docker run --rm -v "$PWD:/work" -w /work "$IMAGE" bash tests/prove_fixtures.sh tests/fixtures
+
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The action passes on a clean script and runs it under bash 3.2
+        uses: ./
+        with:
+          paths: tests/prove_fixtures.sh tests/fixtures/mapfile/good.sh
+          run: tests/prove_fixtures.sh
+      - name: The action fails on a bad script
+        id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          paths: tests/fixtures/mapfile/bad-mapfile.sh
+      - name: Check the bad script failed
+        env:
+          OUTCOME: ${{ steps.bad.outcome }}
+        run: test "$OUTCOME" = failure

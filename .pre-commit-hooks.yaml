@@ -1,0 +1,15 @@
+- id: bash32-lint
+  name: bash32-lint
+  description: Find bash constructs that break on macOS's /bin/bash 3.2.
+  entry: bash32-lint check
+  language: python
+  types: [shell]
+  exclude_types: [zsh]
+
+- id: bash32-syntax
+  name: bash32-lint syntax under bash 3.2
+  description: Parse each script with a real bash 3.2 (local /bin/bash on macOS, else the bash:3.2 image).
+  entry: bash32-lint run --syntax-only
+  language: python
+  types: [shell]
+  exclude_types: [zsh]

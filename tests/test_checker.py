@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 
 from bash32_lint.checker import check_source
+
+FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def rules(src: str) -> list[str]:
@@ -152,3 +156,11 @@ def test_ignore_argument_skips_a_rule() -> None:
 def test_columns_count_from_one_on_every_line() -> None:
     finding = check_source("echo ok\n  x=${v^^}\n")[0]
     assert (finding.line, finding.col) == (2, 5)
+
+
+def test_every_prefix_of_every_fixture_tokenizes() -> None:
+    nasty = 'x=$( ( `a\n"${b[\n<<E\n${c,,\n((1+\n[[ (a ) <( >( @(x|y '
+    for path in sorted(FIXTURES.glob("*/*.sh")):
+        src = path.read_text() + nasty
+        for end in range(len(src) + 1):
+            check_source(src[:end])

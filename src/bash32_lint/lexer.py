@@ -404,6 +404,20 @@ class _Lexer:
         self.commands("`")
         self.in_backtick -= 1
 
+    def _escape_or_expansion(self, *, quoted: bool) -> bool:
+        """Advance over a backslash escape, an expansion or a backtick substitution. False when none starts here."""
+        c = self.src[self.pos]
+        if c == "\\":
+            self.pos += 2
+        elif c == "$":
+            if not self._dollar(quoted=quoted):
+                self.pos += 1
+        elif c == "`":
+            self._backtick()
+        else:
+            return False
+        return True
+
     def _dollar(self, *, quoted: bool, open_quote: int = -1) -> bool:
         """Advance over an expansion starting at ``$``. Returns False when the ``$`` is literal."""
         start = self.pos
@@ -484,12 +498,9 @@ class _Lexer:
         depth = 0
         while self._more():
             c = self.src[self.pos]
-            if c == "\\":
-                self.pos += 2
-            elif c == "$":
-                if not self._dollar(quoted=True):
-                    self.pos += 1
-            elif c == "[":
+            if self._escape_or_expansion(quoted=True):
+                continue
+            if c == "[":
                 depth += 1
                 self.pos += 1
             elif c == "]":
@@ -506,17 +517,12 @@ class _Lexer:
             if c == "}":
                 self.pos += 1
                 return
-            if c == "\\":
-                self.pos += 2
-            elif c == "'" and not quoted:
+            if self._escape_or_expansion(quoted=quoted):
+                continue
+            if c == "'" and not quoted:
                 self.pos = self._find("'", self.pos + 1) + 1
             elif c == '"':
                 self._dq([])
-            elif c == "$":
-                if not self._dollar(quoted=quoted):
-                    self.pos += 1
-            elif c == "`":
-                self._backtick()
             else:
                 self.pos += 1
 
@@ -527,15 +533,10 @@ class _Lexer:
             if c == ")" and not depth and self.peek(1) == ")":
                 self.pos += 2
                 return
-            if c == "$":
-                if not self._dollar(quoted=True):
-                    self.pos += 1
-            elif c == '"':
+            if self._escape_or_expansion(quoted=True):
+                continue
+            if c == '"':
                 self._dq([])
-            elif c == "`":
-                self._backtick()
-            elif c == "\\":
-                self.pos += 2
             elif c.isdigit():
                 m = re.compile(r"[0-9A-Za-z_#@]+").match(self.src, self.pos, self.end)
                 self.pos = m.end() if m else self.pos + 1
@@ -574,14 +575,6 @@ class _Lexer:
         saved_pos, saved_end = self.pos, self.end
         self.pos, self.end = start, end
         while self._more():
-            c = self.src[self.pos]
-            if c == "\\":
-                self.pos += 2
-            elif c == "$":
-                if not self._dollar(quoted=True):
-                    self.pos += 1
-            elif c == "`":
-                self._backtick()
-            else:
+            if not self._escape_or_expansion(quoted=True):
                 self.pos += 1
         self.pos, self.end = saved_pos, saved_end

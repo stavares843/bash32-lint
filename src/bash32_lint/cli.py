@@ -93,6 +93,7 @@ def _check(args: argparse.Namespace) -> int:
             print(format_finding(path, finding, args.format))
             total += 1
     if total and args.format == "text":
+        sys.stdout.flush()
         print(f"{total} finding(s)", file=sys.stderr)
     return 1 if total else 0
 

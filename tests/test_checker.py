@@ -1,0 +1,154 @@
+"""Rule variants and the tokenizer's view of quotes, comments, heredocs and substitutions."""
+
+from __future__ import annotations
+
+import pytest
+
+from bash32_lint.checker import check_source
+
+
+def rules(src: str) -> list[str]:
+    return [f.rule for f in check_source(src)]
+
+
+@pytest.mark.parametrize(
+    ("src", "expected"),
+    [
+        ("typeset -A m", ["assoc-array"]),
+        ("f() { local -gA m; }", ["assoc-array"]),
+        ("readonly -A m=([a]=1)", ["assoc-array"]),
+        ("builtin declare -A m", ["assoc-array"]),
+        ("X=1 declare -rA m", ["assoc-array"]),
+        ("declare -nA x", ["assoc-array", "nameref"]),
+        ("f() { local -n ref=$1; }", ["nameref"]),
+        ("readonly -n x", []),
+        ("export -n x", []),
+        ("command readarray -t x < f", ["mapfile"]),
+        ("if mapfile -t x < f; then :; fi", ["mapfile"]),
+        ("x=$(readarray -t y)", ["mapfile"]),
+        ("x=`mapfile -t y`", ["mapfile"]),
+        ("cat <(mapfile -t y)", ["mapfile"]),
+        ("printf -va[0] %s x", ["printf-v-array"]),
+        ('printf -v "a[$i]" %s x', []),
+        ("printf -v name %s x", []),
+        ("shopt -su globstar", ["globstar"]),
+        ("shopt -s nullglob lastpipe", ["lastpipe"]),
+        ("shopt -q globstar", []),
+        ("wait -fn", ["wait-n"]),
+        ('wait "$pid"', []),
+        ("read -ei default x", ["read-i"]),
+        ('read -p "-i" x', []),
+        ("read -rp prompt -i d x", ["read-i"]),
+        ("[[ ! -v x ]]", ["test-v"]),
+        ("[[ -n $a && -v b ]]", ["test-v"]),
+        ("[[ $a == -v ]]", []),
+        ("test -v x", ["test-v"]),
+        ("[ $a = -v ]", []),
+        ("echo ${v^}", ["case-modification"]),
+        ("echo ${v,}", ["case-modification"]),
+        ("echo ${v//,/.}", []),
+        ("echo ${v@E}", ["param-transform"]),
+        ("echo ${!prefix@}", []),
+        ('echo "${@}" "$@"', []),
+        ("echo ${a[ -1 ]}", ["negative-index"]),
+        ("echo ${a[-$n]}", ["negative-index"]),
+        ("echo ${a[i-1]} ${a[@]: -2}", []),
+        ("a[-2]+=x", ["negative-index"]),
+        ("echo $EPOCHREALTIME", ["new-variables"]),
+        ("echo ${EPOCHSECONDS:=0}", []),
+        ("(( x = SRANDOM ))", ["new-variables"]),
+        ("for (( i = 0; i < SRANDOM; i++ )); do :; done", ["new-variables"]),
+        ("echo $(( 0x1F + SRANDOMX ))", []),
+        ("cmd |& tee log", ["pipe-stderr"]),
+        ("cmd 2>&1 | tee log", []),
+        ("cmd &>>log", ["append-both"]),
+        ("cmd &>log", []),
+    ],
+)
+def test_variants(src: str, expected: list[str]) -> None:
+    assert rules(src) == expected
+
+
+@pytest.mark.parametrize(
+    "src",
+    [
+        "echo 'declare -A m; ${v,,} |& &>> ;;&' # mapfile ${v@Q}",
+        'echo "declare -A |& mapfile \\${v,,} \\$SRANDOM"',
+        "echo $'${v,,} \\' mapfile'",
+        "echo a#b mapfile",
+        "cat <<'EOF'\n${v,,} |& \"${a[@]}\"\nmapfile\nEOF\n",
+        'cat <<"EOF"\n${v^^}\nEOF\n',
+        "cat <<\\EOF\n${v^^}\nEOF\n",
+        "cat <<-'EOF'\n\t${v^^}\n\tEOF\necho ok\n",
+        "cat <<EOF\nmapfile |& declare -A ;;&\nEOF\n",
+        'case "$x" in\n  mapfile|coproc) echo hi ;;\n  *) : ;;\nesac\n',
+        "x=$(case $y in a) echo 1 ;; esac)\n",
+        "[[ $x =~ ^(a|b)$ ]] && echo ok\n",
+        "arr=(mapfile '${v,,}' # comment |&\n  coproc)\n",
+        "echo ${a[@]} ${b[*]}",
+        "mapfile() { :; }\nmapfile -t x",
+        "function coproc { :; }\ncoproc x",
+    ],
+)
+def test_text_that_only_looks_like_code(src: str) -> None:
+    assert rules(src) == []
+
+
+def test_unquoted_heredoc_body_is_expanded() -> None:
+    src = "cat <<EOF\n${v,,} $SRANDOM\nEOF\n${v^^}\n"
+    assert [(f.line, f.col, f.rule) for f in check_source(src)] == [
+        (2, 1, "case-modification"),
+        (2, 8, "new-variables"),
+        (4, 1, "case-modification"),
+    ]
+
+
+def test_heredoc_inside_command_substitution() -> None:
+    src = "x=$(cat <<'EOF'\n${v,,})\nEOF\n)\ny=${v^^}\n"
+    assert [(f.line, f.rule) for f in check_source(src)] == [(5, "case-modification")]
+
+
+def test_empty_array_needs_nounset() -> None:
+    assert rules('a=()\necho "${a[@]}"') == []
+    assert rules('set -o nounset\necho "${a[@]}"') == ["empty-array-nounset"]
+    assert rules('#!/bin/bash -eu\necho "${a[@]}"') == ["empty-array-nounset"]
+    assert rules('set -euo pipefail\necho "${a[*]}"') == ["empty-array-nounset"]
+    assert rules('set -- -u\necho "${a[@]}"') == []
+
+
+def test_empty_array_guards_and_fixes() -> None:
+    src = 'set -u\nf ${a[@]+"${a[@]}"} ${b[@]:+"${b[@]}"} "${c[@]:-}" "${#d[@]}" "${!e[@]}" "${PIPESTATUS[@]}"'
+    assert rules(src) == []
+    alone, inside, bare = check_source('set -u\nf "${a[@]}" "x ${b[@]} y" ${c[*]}')
+    assert alone.fix == '${a[@]+"${a[@]}"}'
+    assert inside.fix == "${b[@]+${b[@]}}"
+    assert bare.fix == "${c[*]+${c[*]}}"
+
+
+def test_guard_covers_only_its_own_array() -> None:
+    assert rules('set -u\nf ${a[@]+"${a[@]}" "${b[@]}"}') == ["empty-array-nounset"]
+
+
+def test_suppression_on_the_line_and_the_line_above() -> None:
+    src = (
+        "declare -A m # bash32-ignore assoc-array\n"
+        "# bash32-ignore mapfile, coproc\n"
+        "mapfile x; coproc y\n"
+        "mapfile z\n"
+        "declare -A n # bash32-ignore mapfile\n"
+        "echo '# bash32-ignore case-modification' ${v,,}\n"
+    )
+    assert [(f.line, f.rule) for f in check_source(src)] == [
+        (4, "mapfile"),
+        (5, "assoc-array"),
+        (6, "case-modification"),
+    ]
+
+
+def test_ignore_argument_skips_a_rule() -> None:
+    assert [f.rule for f in check_source("declare -A m; mapfile x", ignore=["mapfile"])] == ["assoc-array"]
+
+
+def test_columns_count_from_one_on_every_line() -> None:
+    finding = check_source("echo ok\n  x=${v^^}\n")[0]
+    assert (finding.line, finding.col) == (2, 5)

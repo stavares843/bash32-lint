@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 
-_IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SPECIAL_PARAMS = "@*#?$!-"
 _METACHARS = frozenset(" \t\n;&|<>()")
 _OPERATORS = (
@@ -19,7 +19,8 @@ _OPERATORS = (
 )  # fmt: skip
 _REDIRECTS = frozenset({"&>>", "&>", "<<<", "<&", "<>", "<", ">>", ">&", ">|", ">", "<<", "<<-"})
 _CASE_ENDS = frozenset({";;", ";&", ";;&"})
-_KEEP_COMMAND_START = frozenset({"if", "then", "elif", "else", "do", "while", "until", "!", "{", "}", "time"})
+# Reserved words after which the next word is still a command name.
+COMMAND_PREFIX_WORDS = frozenset({"if", "then", "elif", "else", "do", "while", "until", "!", "{", "}", "time"})
 
 
 @dataclass(frozen=True)
@@ -245,7 +246,7 @@ class _Lexer:
         elif ctx.dbracket and value == "]]":
             ctx.dbracket = False
         ctx.cur.append(tok)
-        ctx.cmd_start = ctx.cmd_start and value in _KEEP_COMMAND_START
+        ctx.cmd_start = ctx.cmd_start and value in COMMAND_PREFIX_WORDS
 
     def _case_word(self, ctx: _Ctx, value: str | None) -> bool:
         state = ctx.case[-1] if ctx.case else ""
@@ -309,7 +310,7 @@ class _Lexer:
                 self.pos += 2
                 self.commands(")")
                 dynamic = True
-            elif c == "=" and nxt == "(" and _IDENT.fullmatch(self.src[start : self.pos].rstrip("+")):
+            elif c == "=" and nxt == "(" and IDENT.fullmatch(self.src[start : self.pos].rstrip("+")):
                 self.pos += 2
                 self._array_elements()
                 dynamic = True
@@ -436,7 +437,7 @@ class _Lexer:
         if nxt == "[":
             self.pos = self._find("]", self.pos) + 1
             return True
-        m = _IDENT.match(self.src, start + 1, self.end)
+        m = IDENT.match(self.src, start + 1, self.end)
         if m:
             name, self.pos = m.group(), m.end()
         elif nxt and (nxt.isdigit() or nxt in _SPECIAL_PARAMS):
@@ -453,7 +454,7 @@ class _Lexer:
         if self.peek() in ("#", "!") and self.peek(1) not in ("}", ""):
             prefix = self.peek()
             self.pos += 1
-        m = _IDENT.match(self.src, self.pos, self.end)
+        m = IDENT.match(self.src, self.pos, self.end)
         if m:
             name = m.group()
             self.pos = m.end()
@@ -541,7 +542,7 @@ class _Lexer:
                 m = re.compile(r"[0-9A-Za-z_#@]+").match(self.src, self.pos, self.end)
                 self.pos = m.end() if m else self.pos + 1
             elif c.isalpha() or c == "_":
-                m = _IDENT.match(self.src, self.pos, self.end)
+                m = IDENT.match(self.src, self.pos, self.end)
                 name = m.group() if m else c
                 self.out.arith_names.append(ArithName(self.pos, name))
                 self.pos += len(name)

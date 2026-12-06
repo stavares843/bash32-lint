@@ -7,7 +7,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from bash32_lint.lexer import Expansion, Lexed, Token, lex
+from bash32_lint.lexer import COMMAND_PREFIX_WORDS, IDENT, Expansion, Lexed, Token, lex
 from bash32_lint.rules import RULES, TRANSFORM_VERSIONS, VARIABLE_VERSIONS
 
 if TYPE_CHECKING:
@@ -19,12 +19,11 @@ _NEGATIVE_SUBSCRIPT = re.compile(r"\s*-\s*[0-9$]")
 _NEGATIVE_LENGTH = re.compile(r":(?![-=+?])[^:]*:\s*-")
 _SUPPRESS = re.compile(r"#\s*bash32-ignore\s+([A-Za-z0-9_,\s-]+)")
 _NOUNSET_SHEBANG = re.compile(r"#!\S*(?:\s+\S+)*\s+-[A-Za-z]*u")
-_PREFIX_WORDS = frozenset({"if", "then", "elif", "else", "do", "while", "until", "!", "{", "}", "time", "-p"})
+_PREFIX_WORDS = COMMAND_PREFIX_WORDS | {"-p"}  # time -p
 _DECLARE = frozenset({"declare", "typeset", "local", "readonly"})
 _ALWAYS_SET_ARRAYS = frozenset({"BASH_SOURCE", "BASH_LINENO", "BASH_VERSINFO", "PIPESTATUS", "GROUPS"})
 _DEFAULTING = ("-", "=", "+", ":-", ":=", ":+")
 _READ_ARG_OPTIONS = "adinNptu"
-_IDENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 class _Report(Protocol):
@@ -231,7 +230,7 @@ def _check_expansion(exp: Expansion, report: _Report, *, nounset: bool) -> None:
         and (rest == "" or rest.startswith(("?", ":?")))
         and exp.name not in exp.guarded
         and exp.name not in _ALWAYS_SET_ARRAYS
-        and _IDENT_NAME.fullmatch(exp.name)
+        and IDENT.fullmatch(exp.name)
     ):
         ref = f"${{{exp.name}[{exp.subscript}]}}"
         fix = (

@@ -97,7 +97,7 @@ class _Heredoc:
 
 
 def lex(src: str) -> Lexed:
-    """Tokenize a whole script."""
+    """Tokenize ``src``. Unclosed quotes, substitutions and heredocs run to the end of the input instead of failing."""
     lexer = _Lexer(src)
     lexer.commands("")
     return lexer.out

@@ -120,8 +120,7 @@ def _rules(_: argparse.Namespace) -> int:
     return 0
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """The argument parser, with one subcommand per mode."""
+def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="bash32-lint", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -147,6 +146,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Entry point; returns the exit status."""
-    args = build_parser().parse_args(argv)
+    """Run on ``argv`` (default ``sys.argv[1:]``) and return the exit status instead of exiting.
+
+    ``check`` returns 1 on findings and 2 on an unknown rule or a missing or unreadable file; ``run`` returns the
+    script's status, or 2 when no bash 3.2 can run it. A malformed command line still exits 2 through argparse.
+    """
+    args = _build_parser().parse_args(argv)
     return args.func(args)

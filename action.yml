@@ -1,0 +1,46 @@
+name: bash32-lint
+description: Find bash constructs that break on macOS's /bin/bash 3.2, and optionally run a script under bash 3.2.
+branding:
+  icon: terminal
+  color: gray-dark
+
+inputs:
+  paths:
+    description: Space-separated scripts or directories to check.
+    default: "."
+  ignore:
+    description: Comma-separated rule ids to skip.
+    default: ""
+  run:
+    description: >-
+      A script to also run under bash 3.2, such as a test runner. Uses /bin/bash on macOS runners and the
+      bash:3.2 image elsewhere. Empty to skip.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install bash32-lint
+      shell: bash
+      run: |
+        python3 -m venv "$RUNNER_TEMP/bash32-lint"
+        "$RUNNER_TEMP/bash32-lint/bin/python" -m pip install --quiet --disable-pip-version-check "$GITHUB_ACTION_PATH"
+
+    - name: Check for bash 4+ constructs
+      shell: bash
+      env:
+        PATHS: ${{ inputs.paths }}
+        IGNORE: ${{ inputs.ignore }}
+      run: |
+        set -f
+        args=(--format github)
+        if [ -n "$IGNORE" ]; then args+=(--ignore "$IGNORE"); fi
+        # PATHS is split on spaces on purpose; globbing is off.
+        "$RUNNER_TEMP/bash32-lint/bin/bash32-lint" check "${args[@]}" $PATHS
+
+    - name: Run under bash 3.2
+      if: inputs.run != ''
+      shell: bash
+      env:
+        RUN_SCRIPT: ${{ inputs.run }}
+      run: '"$RUNNER_TEMP/bash32-lint/bin/bash32-lint" run "$RUN_SCRIPT"'

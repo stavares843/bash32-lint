@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import random
 from pathlib import Path
 
 import pytest
 
 from bash32_lint.checker import check_source
+from bash32_lint.lexer import lex
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -164,3 +166,21 @@ def test_every_prefix_of_every_fixture_tokenizes() -> None:
         src = path.read_text() + nasty
         for end in range(len(src) + 1):
             check_source(src[:end])
+
+
+def test_a_backtick_closes_a_substitution_opened_inside_it() -> None:
+    # bash -n accepts this: the backtick ends the command before the $( is parsed.
+    src = 'x=`echo "$("`\nmapfile y\n'
+    assert [(f.line, f.rule) for f in check_source(src)] == [(2, "mapfile")]
+
+
+@pytest.mark.parametrize("src", ["`(($(`", "&`(($(`", ' |"esac`$(`>', "`${x[`", "`a=(`", "`$((`", "`<<E\n`\n"])
+def test_malformed_backticks_terminate(src: str) -> None:
+    lex(src)
+
+
+def test_random_metacharacter_soup_terminates() -> None:
+    pieces = [*"`$()\"'{}[]\\\n ;&|<>#x=", "$(", "${", "<<", "EOF", "case ", " in ", "esac", "[[ ", " ]]", "((", "))"]
+    rng = random.Random(32)  # noqa: S311 - a fixed seed keeps the cases the same on every run
+    for _ in range(500):
+        lex("".join(rng.choice(pieces) for _ in range(rng.randint(1, 16))))

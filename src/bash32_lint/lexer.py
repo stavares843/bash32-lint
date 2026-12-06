@@ -105,12 +105,12 @@ def lex(src: str) -> Lexed:
 class _Lexer:
     def __init__(self, src: str) -> None:
         self.src = src
-        self.pos = 0
-        self.end = len(src)
+        self.pos: int = 0
+        self.end: int = len(src)
         self.out = Lexed()
         self.heredocs: list[_Heredoc] = []
         self.guard: frozenset[str] = frozenset()
-        self.in_backtick = 0
+        self.in_backtick: int = 0
 
     def peek(self, offset: int = 0) -> str:
         i = self.pos + offset
@@ -120,7 +120,13 @@ class _Lexer:
         """Lex commands until ``stop`` closes the current level, or to the end of the input."""
         ctx = _Ctx(stop)
         while self.pos < self.end:
+            before = self.pos
             c = self.src[self.pos]
+            if c == "`" and self.in_backtick:
+                # Inside backticks the first unescaped backtick closes every level opened since.
+                if stop == "`":
+                    self.pos += 1
+                break
             if c in " \t":
                 self.pos += 1
             elif c == "\\" and self.peek(1) == "\n":
@@ -139,11 +145,11 @@ class _Lexer:
                 self._operator(ctx)
             else:
                 self._word(ctx)
+            if self.pos == before:
+                raise RuntimeError(f"lexer made no progress at offset {before}")
         self._end_command(ctx)
 
     def _closes(self, ctx: _Ctx) -> bool:
-        if ctx.stop == "`":
-            return True
         return ctx.parens == 0 and not ctx.dbracket and not (ctx.case and ctx.case[-1] == "pattern")
 
     def _end_command(self, ctx: _Ctx) -> None:
@@ -271,7 +277,7 @@ class _Lexer:
         parts: list[str] = []
         dynamic = False
         depth = 0
-        while self.pos < self.end:
+        while self._more():
             c = self.src[self.pos]
             nxt = self.peek(1)
             if c == "\\":
@@ -297,8 +303,6 @@ class _Lexer:
                     parts.append(c)
                     self.pos += 1
             elif c == "`":
-                if self.in_backtick:
-                    break
                 self._backtick()
                 dynamic = True
             elif c in "<>" and nxt == "(" and self.pos == start:
@@ -321,6 +325,10 @@ class _Lexer:
                 parts.append(c)
                 self.pos += 1
         return None if dynamic else "".join(parts)
+
+    def _more(self) -> bool:
+        """True while input is left and the next character does not close an enclosing backtick."""
+        return self.pos < self.end and not (self.in_backtick and self.src[self.pos] == "`")
 
     def _find(self, char: str, start: int) -> int:
         i = self.src.find(char, start, self.end)
@@ -348,7 +356,7 @@ class _Lexer:
         return self.src[start : self.pos]
 
     def _array_elements(self) -> None:
-        while self.pos < self.end:
+        while self._more():
             c = self.src[self.pos]
             if c in " \t\n":
                 self.pos += 1
@@ -368,7 +376,7 @@ class _Lexer:
         open_quote = self.pos
         self.pos += 1
         dynamic = False
-        while self.pos < self.end:
+        while self._more():
             c = self.src[self.pos]
             if c == '"':
                 self.pos += 1
@@ -383,8 +391,6 @@ class _Lexer:
             elif c == "$" and self._dollar(quoted=True, open_quote=open_quote):
                 dynamic = True
             elif c == "`":
-                if self.in_backtick:
-                    break
                 self._backtick()
                 dynamic = True
             else:
@@ -476,7 +482,7 @@ class _Lexer:
     def _subscript(self) -> None:
         self.pos += 1
         depth = 0
-        while self.pos < self.end:
+        while self._more():
             c = self.src[self.pos]
             if c == "\\":
                 self.pos += 2
@@ -495,7 +501,7 @@ class _Lexer:
                 self.pos += 1
 
     def _brace_rest(self, *, quoted: bool) -> None:
-        while self.pos < self.end:
+        while self._more():
             c = self.src[self.pos]
             if c == "}":
                 self.pos += 1
@@ -516,7 +522,7 @@ class _Lexer:
 
     def _arith(self) -> None:
         depth = 0
-        while self.pos < self.end:
+        while self._more():
             c = self.src[self.pos]
             if c == ")" and not depth and self.peek(1) == ")":
                 self.pos += 2
@@ -567,7 +573,7 @@ class _Lexer:
     def _heredoc_body(self, start: int, end: int) -> None:
         saved_pos, saved_end = self.pos, self.end
         self.pos, self.end = start, end
-        while self.pos < self.end:
+        while self._more():
             c = self.src[self.pos]
             if c == "\\":
                 self.pos += 2

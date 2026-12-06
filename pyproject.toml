@@ -69,3 +69,6 @@ pythonVersion = "3.9"
 testpaths = ["tests"]
 addopts = ["--strict-markers", "-ra"]
 filterwarnings = ["error"]
+
+[tool.hatch.build.targets.sdist]
+exclude = ["/docs/*.gif"]

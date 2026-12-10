@@ -159,6 +159,22 @@ backslash. An unquoted heredoc body is expanded by bash, so it is checked. An
 expansion with a default, such as `${EPOCHSECONDS:-$(date +%s)}`, is not
 reported.
 
+`empty-array-nounset` also leaves out an array that cannot be empty where it is
+expanded:
+
+- every assignment to it in the file has an element that is always a word, such
+  as `args=(--verbose "$dir")`, one of them runs earlier in a block that also
+  holds the expansion (not after `&&` or `||`, in a pipe, or inside a `case`),
+  and the name appears nowhere else, so no `unset`, `read -a`,
+  `mapfile`, `args=()` or `args=($x)`;
+- the expansion is in the `then` branch of `if [[ ${#args[@]} -gt 0 ]]` (or
+  `-ne 0`, `-ge 1`, `[ ... ]`, `(( ${#args[@]} ))`) and nothing assigns or names
+  the array between the test and the expansion.
+
+Anything else is still reported, including an early exit such as
+`(( ${#args[@]} == 0 )) && continue`. A function called between the test and the
+expansion that empties a global array is not seen.
+
 ## Why Python
 
 The check has to tell code from text: `${v,,}` inside single quotes, a comment,

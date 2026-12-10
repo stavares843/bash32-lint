@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
+from bash32_lint.arrays import NonEmptyArrays
 from bash32_lint.lexer import COMMAND_PREFIX_WORDS, IDENT, Expansion, Lexed, Token, lex
 from bash32_lint.rules import RULES, TRANSFORM_VERSIONS, VARIABLE_VERSIONS
 
@@ -65,7 +66,8 @@ def check_source(src: str, ignore: Iterable[str] = ()) -> list[Finding]:
     _check_operators(lexed, report)
     for words in lexed.commands:
         _check_command(words, lexed.functions, report)
-    _check_expansions(lexed, report, nounset=_enables_nounset(src, lexed))
+    nounset = _enables_nounset(src, lexed)
+    _check_expansions(lexed, report, non_empty=NonEmptyArrays(src, lexed) if nounset else None)
 
     suppressed = _suppressions(lexed, positions, src)
     skip = set(ignore)
@@ -200,15 +202,15 @@ def _check_read(args: list[Token], report: _Report) -> None:
         j += 1
 
 
-def _check_expansions(lexed: Lexed, report: _Report, *, nounset: bool) -> None:
+def _check_expansions(lexed: Lexed, report: _Report, *, non_empty: NonEmptyArrays | None) -> None:
     for exp in lexed.expansions:
-        _check_expansion(exp, report, nounset=nounset)
+        _check_expansion(exp, report, non_empty=non_empty)
     for arith in lexed.arith_names:
         if arith.name in VARIABLE_VERSIONS:
             report(arith.start, "new-variables", arith.name, VARIABLE_VERSIONS[arith.name])
 
 
-def _check_expansion(exp: Expansion, report: _Report, *, nounset: bool) -> None:
+def _check_expansion(exp: Expansion, report: _Report, *, non_empty: NonEmptyArrays | None) -> None:
     rest = exp.rest
     shown = f"${{{exp.prefix}{exp.name}{'' if exp.subscript is None else f'[{exp.subscript}]'}{rest}}}"
     if exp.name in VARIABLE_VERSIONS and not rest.startswith(_DEFAULTING) and not exp.prefix:
@@ -224,13 +226,14 @@ def _check_expansion(exp: Expansion, report: _Report, *, nounset: bool) -> None:
     if exp.subscript not in ("@", "*") and exp.name not in ("@", "*") and _NEGATIVE_LENGTH.match(rest):
         report(exp.start, "negative-length", shown)
     if (
-        nounset
+        non_empty is not None
         and exp.subscript in ("@", "*")
         and not exp.prefix
         and (rest == "" or rest.startswith(("?", ":?")))
         and exp.name not in exp.guarded
         and exp.name not in _ALWAYS_SET_ARRAYS
         and IDENT.fullmatch(exp.name)
+        and not non_empty(exp)
     ):
         ref = f"${{{exp.name}[{exp.subscript}]}}"
         fix = (

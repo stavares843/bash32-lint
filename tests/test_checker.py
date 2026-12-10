@@ -132,6 +132,70 @@ def test_empty_array_guards_and_fixes() -> None:
     assert bare.fix == "${c[*]+${c[*]}}"
 
 
+def flagged(src: str, name: str) -> bool:
+    return any(f.rule == "empty-array-nounset" and f"${{{name}[" in f.message for f in check_source("set -u\n" + src))
+
+
+def test_array_that_always_has_elements_is_not_reported() -> None:
+    for src in (
+        'a=(x "$y")\nf "${a[@]}"',
+        'a=("$@" x)\nf "${a[*]}"',
+        'a=(x)\na+=($y)\nf "${a[@]}"',
+        'f() {\n  local a=(x)\n  g "${a[@]}"\n}',
+        'if c; then a=(x); f "${a[@]}"; fi',
+        'a=(x)\nf() { g "${a[@]}"; }',
+        'a=(x)\nv=$(f "${a[@]}")',
+    ):
+        assert not flagged(src, "a"), src
+
+
+def test_array_that_can_be_empty_is_still_reported() -> None:
+    for src in (
+        'a=()\nf "${a[@]}"',
+        'a=(x)\na=()\nf "${a[@]}"',
+        'a=($x)\nf "${a[@]}"',
+        'a=(*.txt)\nf "${a[@]}"',
+        'a=("$@")\nf "${a[@]}"',
+        'a=("${b[@]}")\nf "${a[@]}"',
+        'a=($(cmd) x)\nf "${a[@]}"',
+        'a=(x)\nunset a\nf "${a[@]}"',
+        'a=(x)\nread -ra a\nf "${a[@]}"',
+        'f "${a[@]}"\na=(x)',
+        'f() { g "${a[@]}"; }\na=(x)',
+        'c && a=(x)\nf "${a[@]}"',
+        'c ||\n  a=(x)\nf "${a[@]}"',
+        'a=(x) | cat\nf "${a[@]}"',
+        'a=(x) &\nf "${a[@]}"',
+        '(a=(x))\nf "${a[@]}"',
+        'v=$(a=(x))\nf "${a[@]}"',
+        'if c; then a=(x); fi\nf "${a[@]}"',
+        'if c; then a=(x); else f "${a[@]}"; fi',
+        'case $v in y) a=(x) ;; *) f "${a[@]}" ;; esac',
+        'g() { local a=(x); }\nf "${a[@]}"',
+    ):
+        assert flagged(src, "a"), src
+
+
+def test_use_after_a_length_test_is_not_reported() -> None:
+    for test in ("[[ ${#a[@]} -gt 0 ]]", '[ "${#a[@]}" -ne 0 ]', "(( ${#a[@]} ))", "(( ${#a[*]} >= 1 ))"):
+        assert not flagged(f'a=()\nif {test}; then\n  f "${{a[@]}}"\nfi', "a"), test
+    assert not flagged('if c; then :; elif [[ ${#a[@]} -gt 0 ]]; then f "${a[@]}"; fi', "a")
+
+
+def test_use_the_length_test_does_not_cover_is_still_reported() -> None:
+    for src in (
+        'if [[ ${#a[@]} -gt 0 ]]; then :; else f "${a[@]}"; fi',
+        'if [[ ${#a[@]} -gt 0 ]]; then :; fi\nf "${a[@]}"',
+        'if [[ ${#a[@]} -gt 0 ]]; then a=(); f "${a[@]}"; fi',
+        'if [[ ${#a[@]} -gt 0 ]]; then unset a; f "${a[@]}"; fi',
+        'if [[ ${#b[@]} -gt 0 ]]; then f "${a[@]}"; fi',
+        'if [[ ${#a[@]} -gt 0 ]] || c; then f "${a[@]}"; fi',
+        'if [[ ${#a[@]} -eq 0 ]]; then f "${a[@]}"; fi',
+        'if [[ ${#a[@]} -gt 0 ]]; then :; elif c; then f "${a[@]}"; fi',
+    ):
+        assert flagged(src, "a"), src
+
+
 def test_guard_covers_only_its_own_array() -> None:
     assert rules('set -u\nf ${a[@]+"${a[@]}" "${b[@]}"}') == ["empty-array-nounset"]
 

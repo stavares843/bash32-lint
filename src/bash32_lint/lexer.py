@@ -21,6 +21,10 @@ _REDIRECTS = frozenset({"&>>", "&>", "<<<", "<&", "<>", "<", ">>", ">&", ">|", "
 _CASE_ENDS = frozenset({";;", ";&", ";;&"})
 # Reserved words after which the next word is still a command name.
 COMMAND_PREFIX_WORDS = frozenset({"if", "then", "elif", "else", "do", "while", "until", "!", "{", "}", "time"})
+_LOOPS = frozenset({"while", "until", "for", "select"})
+_LENGTH = r'"?\$\{#([A-Za-z_][A-Za-z0-9_]*)\[[@*]\]\}"?'
+_TEST_NON_EMPTY = re.compile(rf"(?:\[\[|\[|test) {_LENGTH} (?:-gt 0|-ne 0|-ge 1)(?: \]\]| \])?")
+_ARITH_NON_EMPTY = re.compile(rf"\(\(\s*{_LENGTH}\s*(?:(?:>|!=)\s*0|>=\s*1)?\s*\)\)")
 
 
 @dataclass(frozen=True)
@@ -65,6 +69,20 @@ class ArithName:
     name: str
 
 
+@dataclass(frozen=True)
+class Block:
+    """A compound command, function body or subshell, from its opening word to its closing one.
+
+    ``kind`` is if, then, else, loop, case, group, fn or subshell. A ``then`` block whose ``if`` or ``elif``
+    tests that arrays have elements, such as ``[[ ${#a[@]} -gt 0 ]]``, names them in ``non_empty``.
+    """
+
+    kind: str
+    start: int
+    end: int
+    non_empty: frozenset[str] = frozenset()
+
+
 @dataclass
 class Lexed:
     """Everything the checks look at, with offsets into the source."""
@@ -75,6 +93,7 @@ class Lexed:
     comments: list[Comment] = field(default_factory=list[Comment])
     arith_names: list[ArithName] = field(default_factory=list[ArithName])
     functions: set[str] = field(default_factory=set[str])
+    blocks: list[Block] = field(default_factory=list[Block])
 
 
 @dataclass
@@ -87,6 +106,9 @@ class _Ctx:
     case: list[str] = field(default_factory=list[str])
     redirect: str = ""
     function_next: bool = False
+    last: list[Token] = field(default_factory=list[Token])
+    ended: int = 0
+    condition_at: int = -1
 
 
 @dataclass
@@ -112,14 +134,34 @@ class _Lexer:
         self.heredocs: list[_Heredoc] = []
         self.guard: frozenset[str] = frozenset()
         self.in_backtick: int = 0
+        self.open_blocks: list[tuple[str, int, frozenset[str]]] = []
+        self.function_body_next: bool = False
 
     def peek(self, offset: int = 0) -> str:
         i = self.pos + offset
         return self.src[i] if i < self.end else ""
 
+    def _open(self, kind: str, start: int, non_empty: frozenset[str] = frozenset()) -> None:
+        self.open_blocks.append((kind, start, non_empty))
+
+    def _close(self, *kinds: str) -> None:
+        if self.open_blocks and self.open_blocks[-1][0] in kinds:
+            kind, start, non_empty = self.open_blocks.pop()
+            self.out.blocks.append(Block(kind, start, self.pos, non_empty))
+
     def commands(self, stop: str) -> None:
         """Lex commands until ``stop`` closes the current level, or to the end of the input."""
         ctx = _Ctx(stop)
+        depth = len(self.open_blocks)
+        if stop:
+            self._open("subshell", self.pos)
+        try:
+            self._commands(ctx, stop)
+        finally:
+            while len(self.open_blocks) > depth:
+                self._close(self.open_blocks[-1][0])
+
+    def _commands(self, ctx: _Ctx, stop: str) -> None:
         while self.pos < self.end:
             before = self.pos
             c = self.src[self.pos]
@@ -156,6 +198,8 @@ class _Lexer:
     def _end_command(self, ctx: _Ctx) -> None:
         if ctx.cur:
             self.out.commands.append(ctx.cur)
+            ctx.last = ctx.cur
+            ctx.ended += 1
             ctx.cur = []
         ctx.cmd_start = True
         ctx.redirect = ""
@@ -205,13 +249,16 @@ class _Lexer:
             name = ctx.cur[-1].value
             if name:
                 self.out.functions.add(name)
+                self.function_body_next = True
             self.pos = self.src.index(")", self.pos) + 1
             self._end_command(ctx)
             return
         if op == "(":
             ctx.parens += 1
+            self._open("subshell", self.pos - 1)
         elif ctx.parens:
             ctx.parens -= 1
+            self._close("subshell")
         self._end_command(ctx)
 
     def _next_nonblank(self) -> str:
@@ -232,12 +279,18 @@ class _Lexer:
                 self._queue_heredoc(tok.text, strip_tabs=ctx.redirect == "<<-")
             ctx.redirect = ""
             return
-        if self._case_word(ctx, value):
+        if self._case_word(ctx, value, start):
             return
+        body_next, self.function_body_next = self.function_body_next, False
+        if body_next and value == "{":
+            self._open("fn", start)
+        elif ctx.cmd_start and value is not None:
+            self._structure(ctx, value, start)
         if ctx.function_next:
             ctx.function_next = False
             if value:
                 self.out.functions.add(value)
+                self.function_body_next = True
         if ctx.cmd_start:
             if value == "[[":
                 ctx.dbracket = True
@@ -248,7 +301,7 @@ class _Lexer:
         ctx.cur.append(tok)
         ctx.cmd_start = ctx.cmd_start and value in COMMAND_PREFIX_WORDS
 
-    def _case_word(self, ctx: _Ctx, value: str | None) -> bool:
+    def _case_word(self, ctx: _Ctx, value: str | None, start: int) -> bool:
         state = ctx.case[-1] if ctx.case else ""
         if state == "subject":
             ctx.case[-1] = "in"
@@ -259,18 +312,46 @@ class _Lexer:
         if state == "pattern":
             if value == "esac":
                 ctx.case.pop()
+                self._close("case")
                 ctx.cmd_start = False
             return True
         if ctx.cmd_start and value == "esac" and ctx.case:
             ctx.case.pop()
+            self._close("case")
             self._end_command(ctx)
             ctx.cmd_start = False
             return True
         if ctx.cmd_start and value == "case":
             self._end_command(ctx)
             ctx.case.append("subject")
+            self._open("case", start)
             return True
         return False
+
+    def _structure(self, ctx: _Ctx, word: str, start: int) -> None:
+        if word == "if":
+            self._open("if", start)
+            ctx.condition_at = ctx.ended
+        elif word == "elif":
+            self._close("then")
+            ctx.condition_at = ctx.ended
+        elif word == "then":
+            single = ctx.ended == ctx.condition_at + 1
+            self._open("then", start, _non_empty_tested(ctx.last) if single else frozenset())
+        elif word == "else":
+            self._close("then")
+            self._open("else", start)
+        elif word == "fi":
+            self._close("then", "else")
+            self._close("if")
+        elif word in _LOOPS:
+            self._open("loop", start)
+        elif word == "done":
+            self._close("loop")
+        elif word == "{":
+            self._open("group", start)
+        elif word == "}":
+            self._close("group", "fn")
 
     def _scan_word(self, *, regex: bool = False) -> str | None:
         """Advance over one word. Returns its unquoted text, or None when it holds an expansion."""
@@ -579,3 +660,12 @@ class _Lexer:
             if not self._escape_or_expansion(quoted=True):
                 self.pos += 1
         self.pos, self.end = saved_pos, saved_end
+
+
+def _non_empty_tested(condition: list[Token]) -> frozenset[str]:
+    """The array an ``if`` condition such as ``[[ ${#a[@]} -gt 0 ]]`` or ``(( ${#a[@]} ))`` proves has elements."""
+    words = [t.text for t in condition]
+    if words[:1] in (["if"], ["elif"]):
+        words = words[1:]
+    m = _TEST_NON_EMPTY.fullmatch(" ".join(words)) or (len(words) == 1 and _ARITH_NON_EMPTY.fullmatch(words[0]))
+    return frozenset({m.group(1)}) if m else frozenset()

@@ -1,6 +1,6 @@
 [project]
 name = "bash32-lint"
-version = "0.1.0"
+version = "0.1.1"
 description = "Find bash constructs that break on macOS's /bin/bash 3.2, and run scripts under a real bash 3.2."
 readme = "README.md"
 license = "MIT"
